@@ -1,7 +1,9 @@
 // =========================================================
 // CONFIGURATION (modifie ici quand tu as ton lien Snap)
 // =========================================================
-const SNAP_URL = 'https://www.google.com';
+const SNAP_USERNAME = 's_jrn42';
+const SNAP_URL = `https://www.snapchat.com/add/${SNAP_USERNAME}`;
+const SNAP_DEEP_LINK = `snapchat://add/${SNAP_USERNAME}`;
 const UNLOCK_HOUR = 22; // Début mode célibataire : 22h00
 const LOCK_HOUR = 6;    // Fin mode nuit : 06h00 du matin
 const AUTO_REDIRECT_SECONDS = 3;
@@ -127,8 +129,25 @@ function formatTimeRemaining(now) {
   return `${pad(hours)}h ${pad(minutes)}m ${pad(seconds)}s`;
 }
 
+function isMobileDevice() {
+  return /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+}
+
 function goToSnap() {
-  window.location.href = SNAP_URL;
+  if (!isMobileDevice()) {
+    window.location.href = SNAP_URL;
+    return;
+  }
+
+  // Tente d'ouvrir directement l'app Snapchat sur iOS / Android
+  window.location.href = SNAP_DEEP_LINK;
+
+  // Repli vers le lien web si l'app n'est pas installée ou si le navigateur bloque
+  setTimeout(() => {
+    if (document.visibilityState !== 'hidden') {
+      window.location.href = SNAP_URL;
+    }
+  }, 900);
 }
 
 // =========================================================
