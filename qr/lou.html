@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#faf4f0" />
+  <meta name="theme-color" content="#f6d1dc" />
   <title>J'aime Lou</title>
   <meta property="og:title" content="J'aime Lou" />
   <meta property="og:description" content="Pour toujours." />
@@ -16,17 +16,17 @@
   />
   <style>
     :root {
-      --silk: #faf4f0;
-      --silk-warm: #f4e7e1;
-      --blush: #eccbc4;
-      --champagne: #e8d2bc;
-      --rose-muted: #c9888b;
-      --crimson: #a82043;
-      --crimson-deep: #7c1430;
-      --ink: #241218;
-      --ink-soft: rgba(36, 18, 24, 0.54);
-      --hairline: rgba(168, 32, 67, 0.16);
-      --gold-line: rgba(190, 146, 108, 0.42);
+      --silk: #f7d4de;
+      --silk-warm: #f0b6c8;
+      --blush: #e89bb4;
+      --champagne: #f4c6cf;
+      --rose-muted: #c26a82;
+      --crimson: #9e173c;
+      --crimson-deep: #6e0d28;
+      --ink: #2a0f18;
+      --ink-soft: rgba(42, 15, 24, 0.58);
+      --hairline: rgba(158, 23, 60, 0.2);
+      --gold-line: rgba(158, 23, 60, 0.34);
       --font-serif: "Cormorant Garamond", Georgia, "Times New Roman", serif;
       --font-sans: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
     }
@@ -73,7 +73,7 @@
       pointer-events: none;
       overflow: hidden;
       background:
-        radial-gradient(ellipse 95% 75% at 50% 42%, #fffaf7 0%, var(--silk) 52%, var(--silk-warm) 100%);
+        radial-gradient(ellipse 92% 72% at 50% 42%, #fde8ee 0%, var(--silk) 54%, var(--silk-warm) 100%);
     }
 
     .wash {
@@ -84,36 +84,36 @@
     }
 
     .wash-blush {
-      width: 74vw;
-      height: 74vw;
-      max-width: 580px;
-      max-height: 580px;
+      width: 76vw;
+      height: 76vw;
+      max-width: 600px;
+      max-height: 600px;
       top: -16%;
       right: -18%;
-      background: radial-gradient(circle, rgba(236, 184, 178, 0.52), transparent 72%);
+      background: radial-gradient(circle, rgba(232, 130, 162, 0.58), transparent 72%);
       animation: washDriftA 18s ease-in-out infinite alternate;
     }
 
     .wash-champagne {
-      width: 70vw;
-      height: 70vw;
-      max-width: 560px;
-      max-height: 560px;
+      width: 72vw;
+      height: 72vw;
+      max-width: 580px;
+      max-height: 580px;
       bottom: -20%;
       left: -18%;
-      background: radial-gradient(circle, rgba(235, 206, 174, 0.46), transparent 72%);
+      background: radial-gradient(circle, rgba(244, 154, 178, 0.54), transparent 72%);
       animation: washDriftB 21s ease-in-out infinite alternate;
     }
 
     .wash-rose {
-      width: 48vw;
-      height: 48vw;
-      max-width: 400px;
-      max-height: 400px;
+      width: 52vw;
+      height: 52vw;
+      max-width: 420px;
+      max-height: 420px;
       top: 46%;
       left: 50%;
       transform: translate(-50%, -50%);
-      background: radial-gradient(circle, rgba(214, 122, 138, 0.16), transparent 70%);
+      background: radial-gradient(circle, rgba(255, 224, 234, 0.52), transparent 70%);
       animation: washPulse 8s ease-in-out infinite alternate;
     }
 
@@ -692,10 +692,10 @@
     window.addEventListener("resize", resize);
 
     const petalColors = [
-      "rgba(218, 128, 140, 0.42)",
-      "rgba(232, 166, 168, 0.48)",
-      "rgba(182, 56, 86, 0.26)",
-      "rgba(224, 188, 152, 0.34)",
+      "rgba(255, 240, 245, 0.62)",
+      "rgba(214, 92, 128, 0.34)",
+      "rgba(168, 32, 67, 0.24)",
+      "rgba(240, 152, 176, 0.48)",
     ];
 
     function createPetal(randomY) {

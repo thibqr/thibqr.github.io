@@ -268,10 +268,10 @@ function applyShieldView(active) {
     louOverlay.hidden = false;
     louOverlay.setAttribute('aria-hidden', 'false');
     document.title = "J'aime Lou";
-    if (themeMeta) themeMeta.setAttribute('content', '#faf4f0');
+    if (themeMeta) themeMeta.setAttribute('content', '#f6d1dc');
 
-    if (louFrame.getAttribute('src') !== 'lou.html?v=3') {
-      louFrame.setAttribute('src', 'lou.html?v=3');
+    if (louFrame.getAttribute('src') !== 'lou.html?v=4') {
+      louFrame.setAttribute('src', 'lou.html?v=4');
     }
   } else {
     body.classList.remove('is-protected');
