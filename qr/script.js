@@ -9,9 +9,35 @@ const LOCK_HOUR = 6;    // Fin mode nuit : 06h00 du matin
 const AUTO_REDIRECT_SECONDS = 3;
 
 // =========================================================
+// CONFIG MODE PROTECTION (code PIN stocké uniquement sous forme de hash PBKDF2-SHA256)
+// =========================================================
+const SHIELD_SALT_HEX = '1e52fb3576e9746f5b4cbe7ae7482b78';
+const SHIELD_HASH_HEX = 'cf4a85a03da6c0c16632d705b6c371fe86fbf3bb1f2bd1a788ca7ba94e644a44';
+const SHIELD_ITERATIONS = 100000;
+
+// Synchro globale sans compte (ntfy.sh, zéro config, cache 12h)
+// Pour une persistance >12h (ex: 1 jour / permanent entre téléphones),
+// tu peux créer un blob gratuit sur https://jsonblob.com et coller son URL API ici :
+// ex: const JSONBLOB_URL = 'https://jsonblob.com/api/jsonBlob/xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx';
+const JSONBLOB_URL = '';
+const SHIELD_SYNC_TOPIC = 'celib_s_52bbc789f289762d529672aa';
+const SHIELD_STORAGE_KEY = 'celib_shield_state_v1';
+const SHIELD_LOCKOUT_KEY = 'celib_shield_lock_v1';
+const ORIGINAL_TITLE = document.title;
+
+const SHIELD_DURATIONS = {
+  '1h': 60 * 60 * 1000,
+  '2h': 2 * 60 * 60 * 1000,
+  '6h': 6 * 60 * 60 * 1000,
+  '24h': 24 * 60 * 60 * 1000,
+  forever: null,
+};
+
+// =========================================================
 // ÉLÉMENTS DU DOM
 // =========================================================
 const body = document.body;
+const scanPill = document.getElementById('scan-pill');
 const scanCountText = document.getElementById('scan-count-text');
 const viewBefore = document.getElementById('view-before');
 const viewAfter = document.getElementById('view-after');
@@ -21,16 +47,506 @@ const btnForceLabel = document.getElementById('btn-force-label');
 const btnDirectSnap = document.getElementById('btn-direct-snap');
 const redirectSecondsEl = document.getElementById('redirect-seconds');
 const redirectProgressEl = document.getElementById('redirect-progress');
+const themeMeta = document.querySelector('meta[name="theme-color"]');
+
+// Éléments overlay protection & modale cachée
+const louOverlay = document.getElementById('lou-overlay');
+const louFrame = document.getElementById('lou-frame');
+const shieldModal = document.getElementById('shield-modal');
+const shieldBackdrop = document.getElementById('shield-backdrop');
+const shieldClose = document.getElementById('shield-close');
+const shieldPinView = document.getElementById('shield-pin-view');
+const shieldPanelView = document.getElementById('shield-panel-view');
+const shieldPinMsg = document.getElementById('shield-pin-msg');
+const pinDots = document.getElementById('pin-dots');
+const shieldKeypad = document.getElementById('shield-keypad');
+const shieldStatusBadge = document.getElementById('shield-status-badge');
+const shieldStatusLabel = document.getElementById('shield-status-label');
+const shieldStatusDetail = document.getElementById('shield-status-detail');
+const durationGrid = document.getElementById('duration-grid');
+const shieldDisableBtn = document.getElementById('shield-disable-btn');
+const shieldSyncNote = document.getElementById('shield-sync-note');
 
 btnDirectSnap.href = SNAP_URL;
 
 // =========================================================
-// COMPTEUR DE SCANS DU JOUR
+// UTILITAIRES
 // =========================================================
 function pad(value) {
   return String(value).padStart(2, '0');
 }
 
+function hexToBytes(hex) {
+  const bytes = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < bytes.length; i++) {
+    bytes[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  }
+  return bytes;
+}
+
+function constantTimeEqualHex(a, b) {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+async function verifyPin(pin) {
+  if (!window.crypto || !window.crypto.subtle) return false;
+  const encoder = new TextEncoder();
+  const keyMaterial = await crypto.subtle.importKey(
+    'raw',
+    encoder.encode(pin),
+    'PBKDF2',
+    false,
+    ['deriveBits']
+  );
+  const derivedBits = await crypto.subtle.deriveBits(
+    {
+      name: 'PBKDF2',
+      salt: hexToBytes(SHIELD_SALT_HEX),
+      iterations: SHIELD_ITERATIONS,
+      hash: 'SHA-256',
+    },
+    keyMaterial,
+    256
+  );
+  const derivedHex = Array.from(new Uint8Array(derivedBits))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+  return constantTimeEqualHex(derivedHex, SHIELD_HASH_HEX);
+}
+
+// =========================================================
+// ÉTAT & SYNCHRONISATION DU MODE PROTECTION
+// =========================================================
+let shieldState = { active: false, until: null, mode: null, updatedAt: 0 };
+let isShieldResolved = false;
+let isProtectionActive = false;
+
+function normalizeState(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const active = Boolean(raw.active);
+  const until = raw.until === null || typeof raw.until === 'number' ? raw.until : null;
+  const updatedAt = typeof raw.updatedAt === 'number' ? raw.updatedAt : 0;
+  const mode = typeof raw.mode === 'string' ? raw.mode : null;
+  return { active, until, mode, updatedAt };
+}
+
+function isStateEffectivelyActive(state) {
+  if (!state || !state.active) return false;
+  if (state.until === null) return true;
+  return Date.now() < state.until;
+}
+
+function readLocalShieldState() {
+  try {
+    const raw = localStorage.getItem(SHIELD_STORAGE_KEY);
+    if (!raw) return null;
+    return normalizeState(JSON.parse(raw));
+  } catch {
+    return null;
+  }
+}
+
+function writeLocalShieldState(state) {
+  try {
+    localStorage.setItem(SHIELD_STORAGE_KEY, JSON.stringify(state));
+  } catch {
+    // Stockage local indisponible
+  }
+}
+
+async function fetchRemoteShieldState() {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 1800);
+
+  try {
+    if (JSONBLOB_URL) {
+      const res = await fetch(JSONBLOB_URL, {
+        cache: 'no-store',
+        signal: controller.signal,
+      });
+      if (!res.ok) return null;
+      const data = await res.json();
+      return normalizeState(data);
+    }
+
+    const res = await fetch(
+      `https://ntfy.sh/${SHIELD_SYNC_TOPIC}/json?poll=1&since=all`,
+      { cache: 'no-store', signal: controller.signal }
+    );
+    if (!res.ok) return null;
+    const text = await res.text();
+    if (!text.trim()) return null;
+
+    let latest = null;
+    const lines = text.trim().split('\n');
+    for (const line of lines) {
+      try {
+        const packet = JSON.parse(line);
+        if (packet.event !== 'message' || typeof packet.message !== 'string') continue;
+        const parsed = normalizeState(JSON.parse(packet.message));
+        if (parsed && (!latest || parsed.updatedAt >= latest.updatedAt)) {
+          latest = parsed;
+        }
+      } catch {
+        // Ignore les paquets invalides
+      }
+    }
+    return latest;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
+async function pushRemoteShieldState(state) {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 3000);
+
+  try {
+    if (JSONBLOB_URL) {
+      const res = await fetch(JSONBLOB_URL, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify(state),
+        signal: controller.signal,
+      });
+      return res.ok;
+    }
+
+    const res = await fetch(`https://ntfy.sh/${SHIELD_SYNC_TOPIC}`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'text/plain; charset=utf-8',
+      },
+      body: JSON.stringify(state),
+      signal: controller.signal,
+    });
+    return res.ok;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
+function formatDurationRemaining(until) {
+  if (until === null) return "Jusqu'à désactivation manuelle";
+  const diffSec = Math.max(0, Math.floor((until - Date.now()) / 1000));
+  const h = Math.floor(diffSec / 3600);
+  const m = Math.floor((diffSec % 3600) / 60);
+  if (h >= 24) {
+    const d = Math.floor(h / 24);
+    const remH = h % 24;
+    return `Reste ~${d}j ${remH}h`;
+  }
+  if (h > 0) return `Reste ~${h}h ${pad(m)}m`;
+  if (m > 0) return `Reste ~${m} min`;
+  return `Reste ${diffSec}s`;
+}
+
+function applyShieldView(active) {
+  isProtectionActive = active;
+
+  if (active) {
+    clearNightTimers();
+    isNightViewActive = false;
+    body.classList.add('is-protected');
+    louOverlay.hidden = false;
+    louOverlay.setAttribute('aria-hidden', 'false');
+    document.title = "J'aime Lou";
+    if (themeMeta) themeMeta.setAttribute('content', '#0b0610');
+
+    if (louFrame.getAttribute('src') !== 'lou.html') {
+      louFrame.setAttribute('src', 'lou.html');
+    }
+  } else {
+    body.classList.remove('is-protected');
+    louOverlay.hidden = true;
+    louOverlay.setAttribute('aria-hidden', 'true');
+    document.title = ORIGINAL_TITLE;
+    if (themeMeta) themeMeta.setAttribute('content', '#07070d');
+  }
+}
+
+function updateShieldPanelUI() {
+  const active = isStateEffectivelyActive(shieldState);
+  shieldStatusBadge.classList.toggle('is-on', active);
+  shieldStatusLabel.textContent = active ? 'Actif' : 'Inactif';
+  shieldStatusDetail.textContent = active
+    ? `Page Lou affichée (${formatDurationRemaining(shieldState.until)}).`
+    : 'La page Snap normale est affichée.';
+  shieldDisableBtn.hidden = !active;
+
+  durationGrid.querySelectorAll('.dur-btn').forEach((btn) => {
+    btn.classList.toggle('is-selected', active && btn.dataset.duration === shieldState.mode);
+  });
+}
+
+async function setProtectionMode(durationKey) {
+  const durationMs = SHIELD_DURATIONS[durationKey];
+  const nextState =
+    durationKey === 'off'
+      ? { active: false, until: null, mode: null, updatedAt: Date.now() }
+      : {
+          active: true,
+          until: durationMs === null ? null : Date.now() + durationMs,
+          mode: durationKey,
+          updatedAt: Date.now(),
+        };
+
+  shieldState = nextState;
+  writeLocalShieldState(nextState);
+  applyShieldView(isStateEffectivelyActive(nextState));
+  updateShieldPanelUI();
+
+  if (isProtectionActive) {
+    closeShieldModal();
+  } else {
+    updateUI();
+  }
+
+  shieldSyncNote.textContent = 'Synchronisation...';
+  const ok = await pushRemoteShieldState(nextState);
+  if (ok) {
+    shieldSyncNote.textContent = 'Synchronisé sur tous les appareils.';
+    if (!JSONBLOB_URL && (durationKey === '24h' || durationKey === 'forever')) {
+      shieldSyncNote.textContent =
+        'Synchronisé (cache ntfy 12h — voir README pour >12h).';
+    }
+  } else {
+    shieldSyncNote.textContent = 'Hors-ligne : appliqué sur cet appareil.';
+  }
+}
+
+// =========================================================
+// MODALE CACHÉE : 5 TAPS RAPIDES + PAVÉ PIN + ANTI-BRUTEFORCE
+// =========================================================
+let enteredPin = '';
+let isVerifying = false;
+let cooldownTimerId = null;
+
+function readLockout() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(SHIELD_LOCKOUT_KEY) || '{}');
+    return {
+      fails: Number(raw.fails) || 0,
+      until: Number(raw.until) || 0,
+    };
+  } catch {
+    return { fails: 0, until: 0 };
+  }
+}
+
+function writeLockout(data) {
+  try {
+    localStorage.setItem(SHIELD_LOCKOUT_KEY, JSON.stringify(data));
+  } catch {}
+}
+
+function updatePinDots() {
+  pinDots.querySelectorAll('span').forEach((dot, idx) => {
+    dot.classList.toggle('filled', idx < enteredPin.length);
+  });
+}
+
+function setKeypadDisabled(disabled) {
+  shieldKeypad.querySelectorAll('.key-btn:not(.key-ghost)').forEach((btn) => {
+    btn.disabled = disabled;
+  });
+}
+
+function refreshLockoutUI() {
+  if (cooldownTimerId) {
+    clearInterval(cooldownTimerId);
+    cooldownTimerId = null;
+  }
+
+  const { until } = readLockout();
+  const remaining = Math.ceil((until - Date.now()) / 1000);
+
+  if (remaining > 0) {
+    setKeypadDisabled(true);
+    shieldPinMsg.classList.add('is-error');
+    shieldPinMsg.textContent = `Trop d'essais. Réessaie dans ${remaining}s`;
+
+    cooldownTimerId = setInterval(() => {
+      const rem = Math.ceil((readLockout().until - Date.now()) / 1000);
+      if (rem <= 0) {
+        clearInterval(cooldownTimerId);
+        cooldownTimerId = null;
+        setKeypadDisabled(false);
+        shieldPinMsg.classList.remove('is-error');
+        shieldPinMsg.textContent = 'Entre le code à 6 chiffres';
+      } else {
+        shieldPinMsg.textContent = `Trop d'essais. Réessaie dans ${rem}s`;
+      }
+    }, 500);
+  } else {
+    setKeypadDisabled(false);
+    shieldPinMsg.classList.remove('is-error');
+    shieldPinMsg.textContent = 'Entre le code à 6 chiffres';
+  }
+}
+
+function openShieldModal() {
+  clearNightTimers();
+  enteredPin = '';
+  isVerifying = false;
+  updatePinDots();
+  shieldPinView.hidden = false;
+  shieldPanelView.hidden = true;
+  shieldSyncNote.textContent = '';
+  shieldModal.hidden = false;
+  refreshLockoutUI();
+}
+
+function closeShieldModal() {
+  shieldModal.hidden = true;
+  enteredPin = '';
+  updatePinDots();
+  if (cooldownTimerId) {
+    clearInterval(cooldownTimerId);
+    cooldownTimerId = null;
+  }
+}
+
+function triggerPinError() {
+  const lock = readLockout();
+  const nextFails = lock.fails + 1;
+  let nextUntil = 0;
+
+  if (nextFails >= 5) {
+    nextUntil = Date.now() + 120 * 1000;
+  } else if (nextFails >= 3) {
+    nextUntil = Date.now() + 30 * 1000;
+  }
+
+  writeLockout({ fails: nextFails, until: nextUntil });
+
+  enteredPin = '';
+  updatePinDots();
+  pinDots.classList.remove('is-shake');
+  void pinDots.offsetWidth;
+  pinDots.classList.add('is-shake');
+
+  if (navigator.vibrate) {
+    try { navigator.vibrate([40, 40, 40]); } catch {}
+  }
+
+  if (nextUntil > 0) {
+    refreshLockoutUI();
+  } else {
+    shieldPinMsg.classList.add('is-error');
+    shieldPinMsg.textContent = 'Code incorrect';
+  }
+}
+
+async function handlePinDigit(key) {
+  if (isVerifying || shieldModal.hidden || !shieldPinView || shieldPinView.hidden) return;
+  if (readLockout().until > Date.now()) return;
+
+  if (key === 'back') {
+    enteredPin = enteredPin.slice(0, -1);
+    updatePinDots();
+    return;
+  }
+
+  if (!/^[0-9]$/.test(key) || enteredPin.length >= 6) return;
+  enteredPin += key;
+  updatePinDots();
+
+  if (enteredPin.length === 6) {
+    isVerifying = true;
+    const candidate = enteredPin;
+    const ok = await verifyPin(candidate);
+    isVerifying = false;
+
+    if (ok) {
+      writeLockout({ fails: 0, until: 0 });
+      shieldPinView.hidden = true;
+      shieldPanelView.hidden = false;
+      updateShieldPanelUI();
+    } else {
+      triggerPinError();
+    }
+  }
+}
+
+// 3 taps rapides sur le badge de scans (index.html)
+let pillTaps = [];
+const TAP_REQUIRED = 3;
+const TAP_WINDOW_MS = 1800;
+
+if (scanPill) {
+  scanPill.addEventListener('click', () => {
+    // Annule immédiatement la redirection auto dès le 1er clic
+    clearNightTimers();
+
+    const now = Date.now();
+    pillTaps = pillTaps.filter((t) => now - t < TAP_WINDOW_MS);
+    pillTaps.push(now);
+
+    if (pillTaps.length >= TAP_REQUIRED) {
+      pillTaps = [];
+      if (navigator.vibrate) {
+        try { navigator.vibrate(35); } catch {}
+      }
+      openShieldModal();
+    }
+  });
+}
+
+// 5 taps rapides sur le cœur depuis l'iframe lou.html
+window.addEventListener('message', (event) => {
+  if (event.source !== louFrame.contentWindow) return;
+  if (event.data && event.data.type === 'shield-open') {
+    openShieldModal();
+  }
+});
+
+// Interactions modale
+shieldBackdrop.addEventListener('click', closeShieldModal);
+shieldClose.addEventListener('click', closeShieldModal);
+
+shieldKeypad.addEventListener('click', (e) => {
+  const btn = e.target.closest('button[data-key]');
+  if (!btn || btn.disabled) return;
+  handlePinDigit(btn.dataset.key);
+});
+
+durationGrid.addEventListener('click', (e) => {
+  const btn = e.target.closest('button[data-duration]');
+  if (!btn) return;
+  setProtectionMode(btn.dataset.duration);
+});
+
+shieldDisableBtn.addEventListener('click', () => {
+  setProtectionMode('off');
+});
+
+window.addEventListener('keydown', (e) => {
+  if (shieldModal.hidden) return;
+  if (e.key === 'Escape') {
+    closeShieldModal();
+  } else if (e.key === 'Backspace') {
+    handlePinDigit('back');
+  } else if (/^[0-9]$/.test(e.key)) {
+    handlePinDigit(e.key);
+  }
+});
+
+// =========================================================
+// COMPTEUR DE SCANS DU JOUR
+// =========================================================
 function getTodayKey() {
   const now = new Date();
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
@@ -61,14 +577,12 @@ async function initDailyScanCounter() {
   const host = window.location.hostname;
   const isLocal = !host || host === 'localhost' || host === '127.0.0.1';
 
-  // Affichage immédiat avec le stockage local pour éviter tout flash vide
   const localValue = getLocalScanCount(todayKey, !alreadyCountedThisSession);
   sessionStorage.setItem(sessionKey, '1');
   renderScanCount(localValue);
 
   if (isLocal) return;
 
-  // Sur GitHub Pages (github.io), synchronise un compteur global partagé par jour
   const rawNamespace = `${host}${window.location.pathname}`
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
@@ -89,7 +603,7 @@ async function initDailyScanCounter() {
       renderScanCount(data.value);
     }
   } catch {
-    // Garde silencieusement la valeur locale si le réseau ou un bloqueur bloque la requête
+    // Garde silencieusement la valeur locale si le réseau bloque la requête
   } finally {
     clearTimeout(timeoutId);
   }
@@ -134,17 +648,17 @@ function isMobileDevice() {
 }
 
 function goToSnap() {
+  if (isProtectionActive) return;
+
   if (!isMobileDevice()) {
     window.location.href = SNAP_URL;
     return;
   }
 
-  // Tente d'ouvrir directement l'app Snapchat sur iOS / Android
   window.location.href = SNAP_DEEP_LINK;
 
-  // Repli vers le lien web si l'app n'est pas installée ou si le navigateur bloque
   setTimeout(() => {
-    if (document.visibilityState !== 'hidden') {
+    if (document.visibilityState !== 'hidden' && !isProtectionActive) {
       window.location.href = SNAP_URL;
     }
   }, 900);
@@ -180,7 +694,7 @@ function activateBeforeView(now) {
 }
 
 function activateAfterView() {
-  if (isNightViewActive) return;
+  if (isNightViewActive || isProtectionActive || !isShieldResolved) return;
   isNightViewActive = true;
   clearNightTimers();
 
@@ -194,7 +708,6 @@ function activateAfterView() {
   redirectSecondsEl.textContent = String(AUTO_REDIRECT_SECONDS);
   redirectProgressEl.style.width = '0%';
 
-  // Animation fluide de la barre + décompte des secondes
   nightIntervalId = setInterval(() => {
     const elapsed = Date.now() - startedAt;
     const progress = Math.min(100, (elapsed / totalMs) * 100);
@@ -215,8 +728,20 @@ function activateAfterView() {
 }
 
 function updateUI() {
-  const now = new Date();
+  if (!isShieldResolved) return;
 
+  // Vérifie si une protection temporaire vient d'expirer
+  const currentlyActive = isStateEffectivelyActive(shieldState);
+  if (currentlyActive !== isProtectionActive) {
+    applyShieldView(currentlyActive);
+    if (!shieldPanelView.hidden) {
+      updateShieldPanelUI();
+    }
+  }
+
+  if (isProtectionActive) return;
+
+  const now = new Date();
   if (isAfter22h(now)) {
     activateAfterView();
   } else {
@@ -232,7 +757,7 @@ function updateUI() {
 // ÉVÉNEMENTS
 // =========================================================
 btnForceSnap.addEventListener('click', () => {
-  if (btnForceSnap.disabled) return;
+  if (btnForceSnap.disabled || isProtectionActive) return;
   btnForceSnap.disabled = true;
   btnForceSnap.classList.add('is-loading');
   btnForceLabel.textContent = 'Redirection...';
@@ -246,8 +771,15 @@ btnDirectSnap.addEventListener('click', () => {
   clearNightTimers();
 });
 
-// Réinitialise proprement si l'utilisateur revient avec le bouton Retour du téléphone
+// Annule la redirection automatique dès n'importe quel clic/tap sur la page
+document.addEventListener('pointerdown', () => {
+  if (redirectTimerId || nightIntervalId) {
+    clearNightTimers();
+  }
+}, { passive: true });
+
 window.addEventListener('pageshow', () => {
+  if (!isShieldResolved || isProtectionActive) return;
   isNightViewActive = false;
   clearNightTimers();
   const now = new Date();
@@ -258,7 +790,39 @@ window.addEventListener('pageshow', () => {
   }
 });
 
-// Lancement initial + tick chaque seconde
-initDailyScanCounter();
-updateUI();
-setInterval(updateUI, 1000);
+// =========================================================
+// INITIALISATION (évite tout flash de la page Snap si protégé)
+// =========================================================
+async function bootstrap() {
+  const localState = readLocalShieldState();
+  if (localState) {
+    shieldState = localState;
+    if (isStateEffectivelyActive(localState)) {
+      applyShieldView(true);
+    }
+  }
+
+  const remoteState = await fetchRemoteShieldState();
+  if (remoteState && remoteState.updatedAt >= (shieldState.updatedAt || 0)) {
+    shieldState = remoteState;
+    writeLocalShieldState(remoteState);
+  }
+
+  isShieldResolved = true;
+  const active = isStateEffectivelyActive(shieldState);
+  applyShieldView(active);
+  body.classList.remove('is-checking');
+
+  if (!active) {
+    initDailyScanCounter();
+    updateUI();
+  } else {
+    // Initialise le texte du compteur discrètement au cas où la protection est coupée plus tard
+    const todayKey = getTodayKey();
+    renderScanCount(getLocalScanCount(todayKey, false));
+  }
+
+  setInterval(updateUI, 1000);
+}
+
+bootstrap();

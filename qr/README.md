@@ -21,3 +21,10 @@ const SNAP_URL = 'https://www.snapchat.com/add/TON_PSEUDO';
 
 - Mode avant 22h : `?mode=before`
 - Mode après 22h : `?mode=after`
+
+## Mode protection (page Lou)
+
+- **Accès discret** : 3 taps rapides sur le badge de scans (page Snap) ou sur le cœur central (page Lou).
+- **Durées** : `1h`, `2h`, `6h`, `1 jour` ou `Jusqu'à désactivation`.
+- **Synchro multi-appareils** : configurée sans compte via `ntfy.sh` (cache serveur de **12h**).
+  - Pour une synchro persistante **> 12h** (`1 jour` / `Jusqu'à désactivation`) sur tous les téléphones : crée un JSON vide `{}` sur [jsonblob.com](https://jsonblob.com) et colle son URL API dans `JSONBLOB_URL` en haut de `script.js`.

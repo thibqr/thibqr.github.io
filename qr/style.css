@@ -548,3 +548,370 @@ body.is-after-22h .icon-unlocked {
     animation: none !important;
   }
 }
+
+/* =========================================================
+   ÉTAT DE VÉRIFICATION & OVERLAY DE PROTECTION (LOU)
+   ========================================================= */
+body.is-checking .app-shell,
+body.is-checking .bg-scene {
+  opacity: 0;
+  pointer-events: none;
+}
+
+body.is-protected {
+  background-color: #09050d;
+  overflow: hidden;
+}
+
+body.is-protected .app-shell,
+body.is-protected .bg-scene {
+  display: none;
+}
+
+.lou-overlay {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100dvh;
+  z-index: 50;
+  background: #09050d;
+}
+
+.lou-overlay[hidden] {
+  display: none;
+}
+
+.lou-frame {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  display: block;
+  background: #09050d;
+}
+
+/* Rendre le badge discret cliquable sans indice visuel */
+.scan-pill {
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* =========================================================
+   MODALE CACHÉE : PAVÉ PIN & CONTRÔLE PROTECTION
+   ========================================================= */
+.shield-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.shield-modal[hidden] {
+  display: none;
+}
+
+.shield-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(5, 4, 10, 0.78);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.shield-dialog {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: 340px;
+  padding: 26px 22px 24px;
+  border-radius: 26px;
+  background: rgba(18, 14, 26, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow:
+    0 28px 70px rgba(0, 0, 0, 0.72),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  color: var(--text-main);
+  text-align: center;
+  animation: shieldPop 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes shieldPop {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.shield-close {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  width: 32px;
+  height: 32px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-muted);
+  font-size: 1.25rem;
+  line-height: 1;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  transition: color 0.15s ease, background 0.15s ease;
+}
+
+.shield-close:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.shield-view {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.shield-view[hidden] {
+  display: none;
+}
+
+.shield-icon {
+  width: 48px;
+  height: 48px;
+  margin-bottom: 12px;
+  border-radius: 16px;
+  display: grid;
+  place-items: center;
+  background: rgba(255, 92, 138, 0.14);
+  border: 1px solid rgba(255, 92, 138, 0.32);
+  color: #ff8fab;
+}
+
+.shield-icon svg {
+  width: 22px;
+  height: 22px;
+}
+
+.shield-title {
+  font-family: var(--font-display);
+  font-size: 1.32rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  margin-bottom: 6px;
+}
+
+.shield-sub {
+  font-size: 0.84rem;
+  color: var(--text-muted);
+  line-height: 1.4;
+  min-height: 1.4em;
+  margin-bottom: 18px;
+}
+
+.shield-sub.is-error {
+  color: #ff6b8b;
+}
+
+/* Points PIN */
+.pin-dots {
+  display: flex;
+  gap: 12px;
+  margin-bottom: 22px;
+}
+
+.pin-dots span {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(255, 255, 255, 0.28);
+  background: transparent;
+  transition: transform 0.15s ease, background 0.15s ease, border-color 0.15s ease;
+}
+
+.pin-dots span.filled {
+  background: #ff7597;
+  border-color: #ff7597;
+  box-shadow: 0 0 12px rgba(255, 92, 138, 0.55);
+  transform: scale(1.1);
+}
+
+.pin-dots.is-shake {
+  animation: pinShake 0.38s ease;
+}
+
+@keyframes pinShake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-8px); }
+  40% { transform: translateX(8px); }
+  60% { transform: translateX(-6px); }
+  80% { transform: translateX(6px); }
+}
+
+/* Pavé numérique */
+.keypad {
+  width: 100%;
+  max-width: 246px;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+
+.key-btn {
+  height: 54px;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.05);
+  color: #f8f6fb;
+  font-family: var(--font-display);
+  font-size: 1.25rem;
+  font-weight: 600;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 0.1s ease, background 0.15s ease;
+}
+
+.key-btn:active:not(:disabled) {
+  transform: scale(0.93);
+  background: rgba(255, 92, 138, 0.24);
+}
+
+.key-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.key-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.key-ghost {
+  background: transparent;
+  border-color: transparent;
+  pointer-events: none;
+}
+
+.key-back {
+  font-size: 1.15rem;
+  color: var(--text-muted);
+}
+
+/* Badge de statut du panneau */
+.shield-status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  margin-bottom: 12px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #c8c7d8;
+}
+
+.shield-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #8e8ea3;
+}
+
+.shield-status-badge.is-on {
+  background: rgba(255, 92, 138, 0.16);
+  border-color: rgba(255, 92, 138, 0.38);
+  color: #ffadc0;
+}
+
+.shield-status-badge.is-on .shield-status-dot {
+  background: #ff5c8a;
+  box-shadow: 0 0 10px #ff5c8a;
+}
+
+/* Boutons de durée */
+.duration-grid {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.dur-btn {
+  min-height: 46px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.05);
+  color: #f7f4fa;
+  font-family: var(--font-display);
+  font-size: 0.92rem;
+  font-weight: 600;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 0.12s ease, background 0.18s ease, border-color 0.18s ease;
+}
+
+.dur-btn:hover:not(:disabled) {
+  background: rgba(255, 92, 138, 0.16);
+  border-color: rgba(255, 92, 138, 0.42);
+}
+
+.dur-btn:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.dur-btn.is-selected {
+  background: linear-gradient(135deg, rgba(255, 92, 138, 0.32), rgba(157, 78, 221, 0.28));
+  border-color: rgba(255, 143, 171, 0.65);
+  color: #fff;
+}
+
+.dur-btn-wide {
+  grid-column: span 2;
+}
+
+.shield-disable-btn {
+  width: 100%;
+  min-height: 46px;
+  padding: 10px 16px;
+  border-radius: 14px;
+  border: 1px solid rgba(0, 245, 160, 0.36);
+  background: rgba(0, 245, 160, 0.12);
+  color: #88ffd5;
+  font-family: var(--font-display);
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 0.12s ease, background 0.18s ease;
+}
+
+.shield-disable-btn:hover:not(:disabled) {
+  background: rgba(0, 245, 160, 0.2);
+}
+
+.shield-disable-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.shield-disable-btn[hidden] {
+  display: none;
+}
+
+.shield-sync-note {
+  margin-top: 12px;
+  font-size: 0.74rem;
+  color: var(--text-muted);
+  min-height: 1em;
+}
