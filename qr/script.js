@@ -15,15 +15,26 @@ const SHIELD_SALT_HEX = '1e52fb3576e9746f5b4cbe7ae7482b78';
 const SHIELD_HASH_HEX = 'cf4a85a03da6c0c16632d705b6c371fe86fbf3bb1f2bd1a788ca7ba94e644a44';
 const SHIELD_ITERATIONS = 100000;
 
-// Synchro globale sans compte (ntfy.sh, zéro config, cache 12h)
-// Pour une persistance >12h (ex: 1 jour / permanent entre téléphones),
-// tu peux créer un blob gratuit sur https://jsonblob.com et coller son URL API ici :
-// ex: const JSONBLOB_URL = 'https://jsonblob.com/api/jsonBlob/xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx';
-const JSONBLOB_URL = '';
-const SHIELD_SYNC_TOPIC = 'celib_s_52bbc789f289762d529672aa';
+// Synchro globale persistante sans compte via Abacus (CORS OK, aucune limite de 12h)
+const SHIELD_NS = 'celib-shield-52bbc789f289';
+const SHIELD_KEY = 'state';
+const SHIELD_WRITE_KEY = '0c705215-edfc-45e3-8020-9247000018b0';
 const SHIELD_STORAGE_KEY = 'celib_shield_state_v1';
 const SHIELD_LOCKOUT_KEY = 'celib_shield_lock_v1';
 const ORIGINAL_TITLE = document.title;
+
+const SHIELD_MODE_TO_DIGIT = {
+  '1h': 2,
+  '2h': 3,
+  '6h': 4,
+  '24h': 5,
+};
+const SHIELD_DIGIT_TO_MODE = {
+  2: '1h',
+  3: '2h',
+  4: '6h',
+  5: '24h',
+};
 
 const SHIELD_DURATIONS = {
   '1h': 60 * 60 * 1000,
@@ -159,44 +170,48 @@ function writeLocalShieldState(state) {
   }
 }
 
+function encodeShieldValue(state) {
+  if (!state || !state.active) return 0;
+  if (state.until === null) return 1;
+  const digit = SHIELD_MODE_TO_DIGIT[state.mode] || 2;
+  const unixSec = Math.max(1, Math.floor(state.until / 1000));
+  return unixSec * 10 + digit;
+}
+
+function decodeShieldValue(value) {
+  const num = Number(value);
+  if (!Number.isFinite(num) || num <= 0) {
+    return { active: false, until: null, mode: null, updatedAt: Date.now() };
+  }
+  if (num === 1) {
+    return { active: true, until: null, mode: 'forever', updatedAt: Date.now() };
+  }
+  const digit = num % 10;
+  const unixSec = Math.floor(num / 10);
+  if (unixSec < 1700000000) {
+    return { active: false, until: null, mode: null, updatedAt: Date.now() };
+  }
+  return {
+    active: true,
+    until: unixSec * 1000,
+    mode: SHIELD_DIGIT_TO_MODE[digit] || '1h',
+    updatedAt: Date.now(),
+  };
+}
+
 async function fetchRemoteShieldState() {
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 1800);
+  const timeoutId = setTimeout(() => controller.abort(), 4500);
 
   try {
-    if (JSONBLOB_URL) {
-      const res = await fetch(JSONBLOB_URL, {
-        cache: 'no-store',
-        signal: controller.signal,
-      });
-      if (!res.ok) return null;
-      const data = await res.json();
-      return normalizeState(data);
-    }
-
     const res = await fetch(
-      `https://ntfy.sh/${SHIELD_SYNC_TOPIC}/json?poll=1&since=all`,
-      { cache: 'no-store', signal: controller.signal }
+      `https://abacus.jasoncameron.dev/get/${SHIELD_NS}/${SHIELD_KEY}?_t=${Date.now()}`,
+      { signal: controller.signal }
     );
     if (!res.ok) return null;
-    const text = await res.text();
-    if (!text.trim()) return null;
-
-    let latest = null;
-    const lines = text.trim().split('\n');
-    for (const line of lines) {
-      try {
-        const packet = JSON.parse(line);
-        if (packet.event !== 'message' || typeof packet.message !== 'string') continue;
-        const parsed = normalizeState(JSON.parse(packet.message));
-        if (parsed && (!latest || parsed.updatedAt >= latest.updatedAt)) {
-          latest = parsed;
-        }
-      } catch {
-        // Ignore les paquets invalides
-      }
-    }
-    return latest;
+    const data = await res.json();
+    if (typeof data?.value !== 'number') return null;
+    return decodeShieldValue(data.value);
   } catch {
     return null;
   } finally {
@@ -206,30 +221,20 @@ async function fetchRemoteShieldState() {
 
 async function pushRemoteShieldState(state) {
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 3000);
+  const timeoutId = setTimeout(() => controller.abort(), 6000);
+  const encoded = encodeShieldValue(state);
 
   try {
-    if (JSONBLOB_URL) {
-      const res = await fetch(JSONBLOB_URL, {
-        method: 'PUT',
+    const res = await fetch(
+      `https://abacus.jasoncameron.dev/set/${SHIELD_NS}/${SHIELD_KEY}?value=${encoded}`,
+      {
+        method: 'POST',
         headers: {
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
+          Authorization: `Bearer ${SHIELD_WRITE_KEY}`,
         },
-        body: JSON.stringify(state),
         signal: controller.signal,
-      });
-      return res.ok;
-    }
-
-    const res = await fetch(`https://ntfy.sh/${SHIELD_SYNC_TOPIC}`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'text/plain; charset=utf-8',
-      },
-      body: JSON.stringify(state),
-      signal: controller.signal,
-    });
+      }
+    );
     return res.ok;
   } catch {
     return false;
@@ -308,27 +313,28 @@ async function setProtectionMode(durationKey) {
   applyShieldView(isStateEffectivelyActive(nextState));
   updateShieldPanelUI();
 
-  if (isProtectionActive) {
-    closeShieldModal();
-  } else {
+  if (!isProtectionActive) {
     updateUI();
   }
 
   shieldSyncNote.textContent = 'Synchronisation...';
   const ok = await pushRemoteShieldState(nextState);
   if (ok) {
-    shieldSyncNote.textContent = 'Synchronisé sur tous les appareils.';
-    if (!JSONBLOB_URL && (durationKey === '24h' || durationKey === 'forever')) {
-      shieldSyncNote.textContent =
-        'Synchronisé (cache ntfy 12h — voir README pour >12h).';
+    shieldSyncNote.textContent = '✓ Synchronisé sur tous les appareils.';
+    if (isProtectionActive) {
+      setTimeout(() => {
+        if (!shieldModal.hidden && !shieldPanelView.hidden) {
+          closeShieldModal();
+        }
+      }, 650);
     }
   } else {
-    shieldSyncNote.textContent = 'Hors-ligne : appliqué sur cet appareil.';
+    shieldSyncNote.textContent = '⚠ Erreur synchro — actif en local uniquement.';
   }
 }
 
 // =========================================================
-// MODALE CACHÉE : 5 TAPS RAPIDES + PAVÉ PIN + ANTI-BRUTEFORCE
+// MODALE CACHÉE : 3 TAPS RAPIDES + PAVÉ PIN + ANTI-BRUTEFORCE
 // =========================================================
 let enteredPin = '';
 let isVerifying = false;
@@ -706,7 +712,10 @@ function activateAfterView() {
   const startedAt = Date.now();
 
   redirectSecondsEl.textContent = String(AUTO_REDIRECT_SECONDS);
+  redirectProgressEl.style.transition = 'none';
   redirectProgressEl.style.width = '0%';
+  void redirectProgressEl.offsetWidth;
+  redirectProgressEl.style.transition = '';
 
   nightIntervalId = setInterval(() => {
     const elapsed = Date.now() - startedAt;
@@ -771,13 +780,6 @@ btnDirectSnap.addEventListener('click', () => {
   clearNightTimers();
 });
 
-// Annule la redirection automatique dès n'importe quel clic/tap sur la page
-document.addEventListener('pointerdown', () => {
-  if (redirectTimerId || nightIntervalId) {
-    clearNightTimers();
-  }
-}, { passive: true });
-
 window.addEventListener('pageshow', () => {
   if (!isShieldResolved || isProtectionActive) return;
   isNightViewActive = false;
@@ -803,7 +805,7 @@ async function bootstrap() {
   }
 
   const remoteState = await fetchRemoteShieldState();
-  if (remoteState && remoteState.updatedAt >= (shieldState.updatedAt || 0)) {
+  if (remoteState !== null) {
     shieldState = remoteState;
     writeLocalShieldState(remoteState);
   }
