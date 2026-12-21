@@ -201,7 +201,7 @@ function decodeShieldValue(value) {
 
 async function fetchRemoteShieldState() {
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 4500);
+  const timeoutId = setTimeout(() => controller.abort(), 2500);
 
   try {
     const res = await fetch(
@@ -268,10 +268,10 @@ function applyShieldView(active) {
     louOverlay.hidden = false;
     louOverlay.setAttribute('aria-hidden', 'false');
     document.title = "J'aime Lou";
-    if (themeMeta) themeMeta.setAttribute('content', '#0b0610');
+    if (themeMeta) themeMeta.setAttribute('content', '#faf4f0');
 
-    if (louFrame.getAttribute('src') !== 'lou.html') {
-      louFrame.setAttribute('src', 'lou.html');
+    if (louFrame.getAttribute('src') !== 'lou.html?v=3') {
+      louFrame.setAttribute('src', 'lou.html?v=3');
     }
   } else {
     body.classList.remove('is-protected');

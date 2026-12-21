@@ -552,10 +552,35 @@ body.is-after-22h .icon-unlocked {
 /* =========================================================
    ÉTAT DE VÉRIFICATION & OVERLAY DE PROTECTION (LOU)
    ========================================================= */
+body.is-checking {
+  background-color: #09050d;
+}
+
 body.is-checking .app-shell,
 body.is-checking .bg-scene {
   opacity: 0;
   pointer-events: none;
+}
+
+body.is-checking::after {
+  content: "";
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  width: 24px;
+  height: 24px;
+  margin: -12px 0 0 -12px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.12);
+  border-top-color: rgba(255, 255, 255, 0.65);
+  animation: shieldSpin 0.75s linear infinite;
+  z-index: 200;
+}
+
+@keyframes shieldSpin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 body.is-protected {
