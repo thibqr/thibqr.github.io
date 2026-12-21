@@ -404,7 +404,7 @@ function refreshLockoutUI() {
 }
 
 function openShieldModal() {
-  clearNightTimers();
+  clearNightTimers(true);
   enteredPin = '';
   isVerifying = false;
   updatePinDots();
@@ -495,7 +495,7 @@ const TAP_WINDOW_MS = 1800;
 if (scanPill) {
   scanPill.addEventListener('click', () => {
     // Annule immédiatement la redirection auto dès le 1er clic
-    clearNightTimers();
+    clearNightTimers(true);
 
     const now = Date.now();
     pillTaps = pillTaps.filter((t) => now - t < TAP_WINDOW_MS);
@@ -621,9 +621,10 @@ async function initDailyScanCounter() {
 const urlParams = new URLSearchParams(window.location.search);
 const forcedMode = urlParams.get('mode');
 
-let nightIntervalId = null;
+let nightRafId = null;
 let redirectTimerId = null;
 let isNightViewActive = false;
+let autoRedirectCancelled = false;
 
 function isAfter22h(now) {
   if (forcedMode === 'after') return true;
@@ -673,19 +674,60 @@ function goToSnap() {
 // =========================================================
 // AFFICHAGE DES ÉTATS
 // =========================================================
-function clearNightTimers() {
-  if (nightIntervalId) {
-    clearInterval(nightIntervalId);
-    nightIntervalId = null;
+function clearNightTimers(cancelAuto = false) {
+  if (nightRafId) {
+    cancelAnimationFrame(nightRafId);
+    nightRafId = null;
   }
   if (redirectTimerId) {
     clearTimeout(redirectTimerId);
     redirectTimerId = null;
   }
+  if (cancelAuto) {
+    autoRedirectCancelled = true;
+  }
+}
+
+function waitForPagePainted() {
+  const waitLoad =
+    document.readyState === 'complete'
+      ? Promise.resolve()
+      : new Promise((resolve) => {
+          const timer = setTimeout(resolve, 1500);
+          window.addEventListener(
+            'load',
+            () => {
+              clearTimeout(timer);
+              resolve();
+            },
+            { once: true }
+          );
+        });
+
+  const waitVisible =
+    document.visibilityState === 'visible'
+      ? Promise.resolve()
+      : new Promise((resolve) => {
+          const onVis = () => {
+            if (document.visibilityState === 'visible') {
+              document.removeEventListener('visibilitychange', onVis);
+              resolve();
+            }
+          };
+          document.addEventListener('visibilitychange', onVis);
+        });
+
+  const waitTwoFrames = () =>
+    new Promise((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(resolve))
+    );
+
+  return waitLoad.then(() => waitVisible).then(waitTwoFrames);
 }
 
 function activateBeforeView(now) {
   isNightViewActive = false;
+  autoRedirectCancelled = false;
   clearNightTimers();
 
   body.classList.remove('is-after-22h');
@@ -702,38 +744,73 @@ function activateBeforeView(now) {
 function activateAfterView() {
   if (isNightViewActive || isProtectionActive || !isShieldResolved) return;
   isNightViewActive = true;
+  autoRedirectCancelled = false;
   clearNightTimers();
 
+  // Affiche d'abord la vue à 3s / 0% AVANT de démarrer le décompte
   body.classList.add('is-after-22h');
   viewBefore.hidden = true;
   viewAfter.hidden = false;
 
   const totalMs = AUTO_REDIRECT_SECONDS * 1000;
-  const startedAt = Date.now();
-
   redirectSecondsEl.textContent = String(AUTO_REDIRECT_SECONDS);
   redirectProgressEl.style.transition = 'none';
   redirectProgressEl.style.width = '0%';
   void redirectProgressEl.offsetWidth;
   redirectProgressEl.style.transition = '';
 
-  nightIntervalId = setInterval(() => {
-    const elapsed = Date.now() - startedAt;
-    const progress = Math.min(100, (elapsed / totalMs) * 100);
-    const remainingSec = Math.max(0, Math.ceil((totalMs - elapsed) / 1000));
+  const myRun = Symbol('night');
+  activateAfterView._run = myRun;
 
-    redirectProgressEl.style.width = `${progress}%`;
-    redirectSecondsEl.textContent = String(remainingSec);
-
-    if (elapsed >= totalMs) {
-      clearInterval(nightIntervalId);
-      nightIntervalId = null;
+  waitForPagePainted().then(() => {
+    if (
+      activateAfterView._run !== myRun ||
+      autoRedirectCancelled ||
+      isProtectionActive ||
+      !isNightViewActive
+    ) {
+      return;
     }
-  }, 50);
 
-  redirectTimerId = setTimeout(() => {
-    goToSnap();
-  }, totalMs);
+    let elapsed = 0;
+    let lastTs = performance.now();
+
+    function step(ts) {
+      if (
+        activateAfterView._run !== myRun ||
+        autoRedirectCancelled ||
+        isProtectionActive ||
+        !isNightViewActive
+      ) {
+        nightRafId = null;
+        return;
+      }
+
+      // Clamp dt pour qu'un freeze/lag réseau ne fasse jamais sauter le compte à rebours
+      const dt =
+        document.visibilityState === 'visible'
+          ? Math.min(100, Math.max(0, ts - lastTs))
+          : 0;
+      lastTs = ts;
+      elapsed += dt;
+
+      const progress = Math.min(100, (elapsed / totalMs) * 100);
+      const remainingSec = Math.max(0, Math.ceil((totalMs - elapsed) / 1000));
+
+      redirectProgressEl.style.width = `${progress}%`;
+      redirectSecondsEl.textContent = String(remainingSec);
+
+      if (elapsed >= totalMs) {
+        nightRafId = null;
+        goToSnap();
+        return;
+      }
+
+      nightRafId = requestAnimationFrame(step);
+    }
+
+    nightRafId = requestAnimationFrame(step);
+  });
 }
 
 function updateUI() {
@@ -777,7 +854,7 @@ btnForceSnap.addEventListener('click', () => {
 });
 
 btnDirectSnap.addEventListener('click', () => {
-  clearNightTimers();
+  clearNightTimers(true);
 });
 
 window.addEventListener('pageshow', () => {
