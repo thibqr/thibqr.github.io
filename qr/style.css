@@ -553,9 +553,10 @@ body.is-after-22h .icon-unlocked {
    ÉTAT DE VÉRIFICATION & OVERLAY DE PROTECTION (LOU)
    ========================================================= */
 body.is-checking {
-  background-color: #09050d;
+  background-color: #f7d4de;
 }
 
+body.is-checking #app-root,
 body.is-checking .app-shell,
 body.is-checking .bg-scene {
   opacity: 0;
@@ -571,8 +572,8 @@ body.is-checking::after {
   height: 24px;
   margin: -12px 0 0 -12px;
   border-radius: 50%;
-  border: 2px solid rgba(255, 255, 255, 0.12);
-  border-top-color: rgba(255, 255, 255, 0.65);
+  border: 2px solid rgba(158, 23, 60, 0.16);
+  border-top-color: rgba(158, 23, 60, 0.65);
   animation: shieldSpin 0.75s linear infinite;
   z-index: 200;
 }
@@ -584,10 +585,11 @@ body.is-checking::after {
 }
 
 body.is-protected {
-  background-color: #09050d;
+  background-color: #f7d4de;
   overflow: hidden;
 }
 
+body.is-protected #app-root,
 body.is-protected .app-shell,
 body.is-protected .bg-scene {
   display: none;
@@ -599,7 +601,7 @@ body.is-protected .bg-scene {
   width: 100vw;
   height: 100dvh;
   z-index: 50;
-  background: #09050d;
+  background: #f7d4de;
 }
 
 .lou-overlay[hidden] {
@@ -611,7 +613,7 @@ body.is-protected .bg-scene {
   height: 100%;
   border: 0;
   display: block;
-  background: #09050d;
+  background: #f7d4de;
 }
 
 /* Rendre le badge discret cliquable sans indice visuel */

@@ -21,7 +21,7 @@ const SHIELD_KEY = 'state';
 const SHIELD_WRITE_KEY = '0c705215-edfc-45e3-8020-9247000018b0';
 const SHIELD_STORAGE_KEY = 'celib_shield_state_v1';
 const SHIELD_LOCKOUT_KEY = 'celib_shield_lock_v1';
-const ORIGINAL_TITLE = document.title;
+const ORIGINAL_TITLE = 'Célibataire après 22h';
 
 const SHIELD_MODE_TO_DIGIT = {
   '1h': 2,
@@ -48,16 +48,19 @@ const SHIELD_DURATIONS = {
 // ÉLÉMENTS DU DOM
 // =========================================================
 const body = document.body;
-const scanPill = document.getElementById('scan-pill');
-const scanCountText = document.getElementById('scan-count-text');
-const viewBefore = document.getElementById('view-before');
-const viewAfter = document.getElementById('view-after');
-const countdownEl = document.getElementById('countdown-timer');
-const btnForceSnap = document.getElementById('btn-force-snap');
-const btnForceLabel = document.getElementById('btn-force-label');
-const btnDirectSnap = document.getElementById('btn-direct-snap');
-const redirectSecondsEl = document.getElementById('redirect-seconds');
-const redirectProgressEl = document.getElementById('redirect-progress');
+const appRoot = document.getElementById('app-root');
+let scanPill = null;
+let scanCountText = null;
+let viewBefore = null;
+let viewAfter = null;
+let countdownEl = null;
+let btnForceSnap = null;
+let btnForceLabel = null;
+let btnDirectSnap = null;
+let redirectSecondsEl = null;
+let redirectProgressEl = null;
+let isSnapMounted = false;
+let hasInitializedCounter = false;
 const themeMeta = document.querySelector('meta[name="theme-color"]');
 
 // Éléments overlay protection & modale cachée
@@ -78,7 +81,133 @@ const durationGrid = document.getElementById('duration-grid');
 const shieldDisableBtn = document.getElementById('shield-disable-btn');
 const shieldSyncNote = document.getElementById('shield-sync-note');
 
-btnDirectSnap.href = SNAP_URL;
+function getSnapAppMarkup() {
+  return `
+  <div class="bg-scene" aria-hidden="true">
+    <div class="orb orb-1"></div>
+    <div class="orb orb-2"></div>
+    <div class="orb orb-3"></div>
+    <div class="noise-overlay"></div>
+  </div>
+
+  <main class="app-shell">
+    <section class="card" id="status-card" aria-live="polite">
+      <header class="card-header">
+        <div class="scan-pill" id="scan-pill">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span id="scan-count-text">...</span>
+        </div>
+      </header>
+
+      <div class="hero-emblem" aria-hidden="true">
+        <div class="emblem-ring"></div>
+        <div class="emblem-core" id="emblem-icon">
+          <svg class="icon-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+          </svg>
+          <svg class="icon-unlocked" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M12 2.2c-2.6 0-4.7 1.9-4.9 4.5-.1 1-.1 2.2.1 3.3-.5.2-1.1.3-1.5.1-.4-.2-.8.1-.9.5-.1.4.2.8.6 1 .5.2 1.2.4 1.6.7-.3.9-1.1 2-2.7 2.6-.5.2-.7.7-.5 1.1.2.3.5.5.9.5.8 0 1.6.3 2 .7.2.2.4.5.6.7.3.4.9.5 1.4.2.5-.3 1-.3 1.4 0 .6.4 1.3.7 2 .7s1.4-.3 2-.7c.4-.3.9-.3 1.4 0 .5.3 1.1.2 1.4-.2.2-.2.4-.5.6-.7.4-.4 1.2-.7 2-.7.4 0 .7-.2.9-.5.2-.4 0-.9-.5-1.1-1.6-.6-2.4-1.7-2.7-2.6.4-.3 1.1-.5 1.6-.7.4-.2.7-.6.6-1-.1-.4-.5-.7-.9-.5-.4.2-1 .1-1.5-.1.2-1.1.2-2.3.1-3.3C16.7 4.1 14.6 2.2 12 2.2Z" />
+          </svg>
+        </div>
+      </div>
+
+      <div class="view view-before" id="view-before">
+        <h1 class="headline">
+          Célibataire<br />
+          <span class="highlight">seulement après 22h</span>
+        </h1>
+        <p class="subtitle">
+          Reviens ce soir pour débloquer l'accès automatique... ou tente ta chance maintenant.
+        </p>
+
+        <div class="countdown-box" aria-label="Temps restant avant 22h00">
+          <span class="countdown-caption">Dispo dans</span>
+          <div class="countdown-digits" id="countdown-timer">00h 00m 00s</div>
+        </div>
+
+        <button type="button" class="btn-snap" id="btn-force-snap">
+          <span class="btn-glow" aria-hidden="true"></span>
+          <svg class="snap-svg" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M12 2.2c-2.6 0-4.7 1.9-4.9 4.5-.1 1-.1 2.2.1 3.3-.5.2-1.1.3-1.5.1-.4-.2-.8.1-.9.5-.1.4.2.8.6 1 .5.2 1.2.4 1.6.7-.3.9-1.1 2-2.7 2.6-.5.2-.7.7-.5 1.1.2.3.5.5.9.5.8 0 1.6.3 2 .7.2.2.4.5.6.7.3.4.9.5 1.4.2.5-.3 1-.3 1.4 0 .6.4 1.3.7 2 .7s1.4-.3 2-.7c.4-.3.9-.3 1.4 0 .5.3 1.1.2 1.4-.2.2-.2.4-.5.6-.7.4-.4 1.2-.7 2-.7.4 0 .7-.2.9-.5.2-.4 0-.9-.5-1.1-1.6-.6-2.4-1.7-2.7-2.6.4-.3 1.1-.5 1.6-.7.4-.2.7-.6.6-1-.1-.4-.5-.7-.9-.5-.4.2-1 .1-1.5-.1.2-1.1.2-2.3.1-3.3C16.7 4.1 14.6 2.2 12 2.2Z" />
+          </svg>
+          <span class="btn-label" id="btn-force-label">Avoir le Snap quand même</span>
+          <span class="btn-arrow" aria-hidden="true">→</span>
+        </button>
+      </div>
+
+      <div class="view view-after" id="view-after" hidden>
+        <h1 class="headline">
+          22h passé,<br />
+          <span class="highlight-night">célibataire.</span>
+        </h1>
+        <p class="subtitle" id="after-subtitle">
+          Accès débloqué. Redirection automatique vers le Snap dans
+          <strong id="redirect-seconds">3</strong>s...
+        </p>
+
+        <div class="progress-track" aria-hidden="true">
+          <div class="progress-fill" id="redirect-progress"></div>
+        </div>
+
+        <a class="btn-snap btn-snap-night" id="btn-direct-snap" href="${SNAP_URL}">
+          <span class="btn-glow" aria-hidden="true"></span>
+          <svg class="snap-svg" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M12 2.2c-2.6 0-4.7 1.9-4.9 4.5-.1 1-.1 2.2.1 3.3-.5.2-1.1.3-1.5.1-.4-.2-.8.1-.9.5-.1.4.2.8.6 1 .5.2 1.2.4 1.6.7-.3.9-1.1 2-2.7 2.6-.5.2-.7.7-.5 1.1.2.3.5.5.9.5.8 0 1.6.3 2 .7.2.2.4.5.6.7.3.4.9.5 1.4.2.5-.3 1-.3 1.4 0 .6.4 1.3.7 2 .7s1.4-.3 2-.7c.4-.3.9-.3 1.4 0 .5.3 1.1.2 1.4-.2.2-.2.4-.5.6-.7.4-.4 1.2-.7 2-.7.4 0 .7-.2.9-.5.2-.4 0-.9-.5-1.1-1.6-.6-2.4-1.7-2.7-2.6.4-.3 1.1-.5 1.6-.7.4-.2.7-.6.6-1-.1-.4-.5-.7-.9-.5-.4.2-1 .1-1.5-.1.2-1.1.2-2.3.1-3.3C16.7 4.1 14.6 2.2 12 2.2Z" />
+          </svg>
+          <span class="btn-label">Ouvrir le Snap maintenant</span>
+          <span class="btn-arrow" aria-hidden="true">→</span>
+        </a>
+      </div>
+    </section>
+  </main>`;
+}
+
+function mountSnapApp() {
+  if (isSnapMounted || !appRoot) return;
+  appRoot.innerHTML = getSnapAppMarkup();
+
+  scanPill = document.getElementById('scan-pill');
+  scanCountText = document.getElementById('scan-count-text');
+  viewBefore = document.getElementById('view-before');
+  viewAfter = document.getElementById('view-after');
+  countdownEl = document.getElementById('countdown-timer');
+  btnForceSnap = document.getElementById('btn-force-snap');
+  btnForceLabel = document.getElementById('btn-force-label');
+  btnDirectSnap = document.getElementById('btn-direct-snap');
+  redirectSecondsEl = document.getElementById('redirect-seconds');
+  redirectProgressEl = document.getElementById('redirect-progress');
+
+  if (scanPill) {
+    scanPill.addEventListener('click', handleScanPillClick);
+  }
+  if (btnForceSnap) {
+    btnForceSnap.addEventListener('click', handleForceSnapClick);
+  }
+  if (btnDirectSnap) {
+    btnDirectSnap.addEventListener('click', () => {
+      clearNightTimers(true);
+    });
+  }
+
+  isSnapMounted = true;
+}
+
+function unmountSnapApp() {
+  if (!appRoot) return;
+  appRoot.innerHTML = '';
+  scanPill = null;
+  scanCountText = null;
+  viewBefore = null;
+  viewAfter = null;
+  countdownEl = null;
+  btnForceSnap = null;
+  btnForceLabel = null;
+  btnDirectSnap = null;
+  redirectSecondsEl = null;
+  redirectProgressEl = null;
+  isSnapMounted = false;
+  isNightViewActive = false;
+}
 
 // =========================================================
 // UTILITAIRES
@@ -264,6 +393,8 @@ function applyShieldView(active) {
   if (active) {
     clearNightTimers();
     isNightViewActive = false;
+    unmountSnapApp();
+    body.classList.remove('is-after-22h');
     body.classList.add('is-protected');
     louOverlay.hidden = false;
     louOverlay.setAttribute('aria-hidden', 'false');
@@ -277,8 +408,18 @@ function applyShieldView(active) {
     body.classList.remove('is-protected');
     louOverlay.hidden = true;
     louOverlay.setAttribute('aria-hidden', 'true');
-    document.title = ORIGINAL_TITLE;
-    if (themeMeta) themeMeta.setAttribute('content', '#07070d');
+    if (isShieldResolved) {
+      mountSnapApp();
+      document.title = ORIGINAL_TITLE;
+      if (themeMeta) themeMeta.setAttribute('content', '#07070d');
+      if (!hasInitializedCounter) {
+        hasInitializedCounter = true;
+        initDailyScanCounter();
+      } else {
+        const todayKey = getTodayKey();
+        renderScanCount(getLocalScanCount(todayKey, false));
+      }
+    }
   }
 }
 
@@ -288,7 +429,7 @@ function updateShieldPanelUI() {
   shieldStatusLabel.textContent = active ? 'Actif' : 'Inactif';
   shieldStatusDetail.textContent = active
     ? `Page Lou affichée (${formatDurationRemaining(shieldState.until)}).`
-    : 'La page Snap normale est affichée.';
+    : 'Le mode normal est affiché.';
   shieldDisableBtn.hidden = !active;
 
   durationGrid.querySelectorAll('.dur-btn').forEach((btn) => {
@@ -492,23 +633,21 @@ let pillTaps = [];
 const TAP_REQUIRED = 3;
 const TAP_WINDOW_MS = 1800;
 
-if (scanPill) {
-  scanPill.addEventListener('click', () => {
-    // Annule immédiatement la redirection auto dès le 1er clic
-    clearNightTimers(true);
+function handleScanPillClick() {
+  // Annule immédiatement la redirection auto dès le 1er clic
+  clearNightTimers(true);
 
-    const now = Date.now();
-    pillTaps = pillTaps.filter((t) => now - t < TAP_WINDOW_MS);
-    pillTaps.push(now);
+  const now = Date.now();
+  pillTaps = pillTaps.filter((t) => now - t < TAP_WINDOW_MS);
+  pillTaps.push(now);
 
-    if (pillTaps.length >= TAP_REQUIRED) {
-      pillTaps = [];
-      if (navigator.vibrate) {
-        try { navigator.vibrate(35); } catch {}
-      }
-      openShieldModal();
+  if (pillTaps.length >= TAP_REQUIRED) {
+    pillTaps = [];
+    if (navigator.vibrate) {
+      try { navigator.vibrate(35); } catch {}
     }
-  });
+    openShieldModal();
+  }
 }
 
 // 5 taps rapides sur le cœur depuis l'iframe lou.html
@@ -559,6 +698,7 @@ function getTodayKey() {
 }
 
 function renderScanCount(count) {
+  if (!scanCountText) return;
   const safeCount = Math.max(1, Number(count) || 1);
   const word = safeCount > 1 ? 'scans' : 'scan';
   scanCountText.textContent = `${safeCount} ${word} aujourd'hui`;
@@ -726,6 +866,7 @@ function waitForPagePainted() {
 }
 
 function activateBeforeView(now) {
+  if (!isSnapMounted || !viewBefore || !viewAfter) return;
   isNightViewActive = false;
   autoRedirectCancelled = false;
   clearNightTimers();
@@ -742,6 +883,7 @@ function activateBeforeView(now) {
 }
 
 function activateAfterView() {
+  if (!isSnapMounted || !viewBefore || !viewAfter) return;
   if (isNightViewActive || isProtectionActive || !isShieldResolved) return;
   isNightViewActive = true;
   autoRedirectCancelled = false;
@@ -825,7 +967,7 @@ function updateUI() {
     }
   }
 
-  if (isProtectionActive) return;
+  if (isProtectionActive || !isSnapMounted) return;
 
   const now = new Date();
   if (isAfter22h(now)) {
@@ -833,7 +975,7 @@ function updateUI() {
   } else {
     if (isNightViewActive) {
       activateBeforeView(now);
-    } else {
+    } else if (countdownEl) {
       countdownEl.textContent = formatTimeRemaining(now);
     }
   }
@@ -842,8 +984,8 @@ function updateUI() {
 // =========================================================
 // ÉVÉNEMENTS
 // =========================================================
-btnForceSnap.addEventListener('click', () => {
-  if (btnForceSnap.disabled || isProtectionActive) return;
+function handleForceSnapClick() {
+  if (!btnForceSnap || btnForceSnap.disabled || isProtectionActive) return;
   btnForceSnap.disabled = true;
   btnForceSnap.classList.add('is-loading');
   btnForceLabel.textContent = 'Redirection...';
@@ -851,14 +993,10 @@ btnForceSnap.addEventListener('click', () => {
   setTimeout(() => {
     goToSnap();
   }, 350);
-});
-
-btnDirectSnap.addEventListener('click', () => {
-  clearNightTimers(true);
-});
+}
 
 window.addEventListener('pageshow', () => {
-  if (!isShieldResolved || isProtectionActive) return;
+  if (!isShieldResolved || isProtectionActive || !isSnapMounted) return;
   isNightViewActive = false;
   clearNightTimers();
   const now = new Date();
@@ -893,12 +1031,7 @@ async function bootstrap() {
   body.classList.remove('is-checking');
 
   if (!active) {
-    initDailyScanCounter();
     updateUI();
-  } else {
-    // Initialise le texte du compteur discrètement au cas où la protection est coupée plus tard
-    const todayKey = getTodayKey();
-    renderScanCount(getLocalScanCount(todayKey, false));
   }
 
   setInterval(updateUI, 1000);
